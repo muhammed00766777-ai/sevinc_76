@@ -1,0 +1,16 @@
+services:
+  - type: web
+    runtime: static
+    name: sevinc-kebap
+    buildCommand: echo "static site"
+    staticPublishPath: .
+    headers:
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: Referrer-Policy
+        value: strict-origin-when-cross-origin
+      - path: /img/*
+        name: Cache-Control
+        value: public, max-age=604800

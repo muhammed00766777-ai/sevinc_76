@@ -1,74 +1,46 @@
-# Sevinç Kebap Salonu — Online Sipariş Sitesi
+# Sevinç Kebap Salonu – Online Sipariş
 
-Bu klasördeki `index.html`, verdiğin siteyi Supabase'i gerçek (paylaşılan)
-veritabanı olarak kullanacak şekilde düzenlenmiş halidir. Site tamamen
-statik bir dosyadır; sunucu koduna ihtiyaç yoktur.
+Statik site (HTML/JS) + Supabase veritabanı. GitHub → Render Static Site ile yayınlanır.
 
-## Neden veri silinmiyor / site "sıfırlanmıyor"
+## Kurulum (sırayla)
 
-- Render'da **Static Site** (Web Service değil) olarak yayınlandığında site
-  hiç "uykuya" girmez; her istek anında CDN'den sunulur. Bu, ücretsiz Web
-  Service'lerin 15 dakika hareketsizlikten sonra uykuya geçip ilk istekte
-  yeniden başlama (ve bellekteki veriyi kaybetme) sorununu baştan ortadan
-  kaldırır — çünkü bu modda hiç sunucu süreci (process) yok.
-- Gerçek veriler (ürünler, siparişler, üyeler, ayarlar, görüntülenme
-  istatistikleri) artık tarayıcıda değil, Supabase'teki `kv_store`
-  tablosunda tutuluyor. Tarayıcı kapansa da, kimse siteye girmese de,
-  Render yeniden başlasa da bu veriler Supabase'te aynen durur.
-- **Sepet** (müşterinin eklediği ürünler) bilinçli olarak veritabanına hiç
-  yazılmaz; yalnızca tarayıcıda tutulur ve istediğin gibi **1 saat
-  hareketsizlikten sonra kendiliğinden temizlenir** (`index.html` içinde
-  `sk_c_t` zaman damgası ile). Böylece yarım kalan sepetler veritabanını
-  asla şişirmez — zaten oraya hiç gitmezler.
+1. **Supabase → SQL Editor → New query**: `supabase.sql` dosyasının tamamını yapıştır, **Run**.
+   (Tablolar, güvenlik kuralları, ilk menü ve otomatik temizlik kurulur. Tekrar çalıştırmak güvenlidir.)
+2. **Yönetici şifresi**: `admin-sifre.sql` içindeki şifreyi değiştirip Supabase SQL Editor'de çalıştır.
+   Bu dosyayı şifre yazılı haliyle GitHub'a yükleme.
+3. **config.js**: `SB_URL` (Project URL) ve `SB_KEY` (Publishable key) aynı Supabase projesine ait olmalı.
+   Bu iki değer herkese açık olabilir; güvenlik veritabanındaki kurallarla sağlanır.
+   `service_role` / `secret` anahtarını **asla** buraya yazma.
+4. **GitHub**: bu klasörün içeriğini yeni bir repoya yükle.
+5. **Render → New → Static Site**: repoyu seç, *Build Command* boş/`echo static`, *Publish Directory* `.`
+   (`render.yaml` zaten bunu söyler).
+6. Siteyi aç → "Yönetici girişi" → `admin-sifre.sql`'de yazdığın telefon + şifre.
 
-## 1) Supabase tarafı
+## Tasarruf ve "kapanmama" düzeni
 
-1. https://supabase.com üzerinde bir proje oluştur (yoksa).
-2. Sol menüden **SQL Editor** > New query'ye gir, bu klasördeki
-   `supabase_schema.sql` dosyasının içeriğini yapıştırıp çalıştır (Run).
-   Bu, tek bir `kv_store` tablosu ve herkese açık okuma/yazma kurallarını
-   oluşturur (silme izni yoktur, veri yanlışlıkla toptan silinemez).
-3. **Project Settings > API** sayfasından **Project URL**'ni kopyala
-   (`https://xxxxxxxx.supabase.co` şeklinde).
-4. `index.html` içinde şu satırı bul:
+| Konu | Ne yapılıyor |
+|---|---|
+| Sepet | Sadece tarayıcıda durur, **veritabanına hiç yazılmaz**. Son değişiklikten **1 saat** sonra otomatik silinir. |
+| Menü / ayarlar | Tarayıcıda 10 dk önbellekte; her yenilemede sunucuya gidilmez. Tek istekle gelir. |
+| Canlı bağlantı | Yok (realtime kapalı). Yönetici paneli 60 sn'de bir çok küçük kontrol yapar. |
+| Eski siparişler | Tamamlanan/reddedilen **30 gün**, hepsi en geç **60 gün** sonra silinir. |
+| Eski üyeler | 180 gündür gelmeyen ve siparişi olmayan üyeler silinir. Ziyaret sayaçları 60 günde silinir. |
+| Temizlik | Her gece 03:30 `pg_cron` ile; açılamazsa günde 1 kez site trafiğiyle çalışır. |
+| Görseller | Menü fotoğrafları `img/` klasöründe (veritabanında değil). Yönetici yüklerse küçültülüp ~90 KB altında kaydedilir. |
+| Supabase uyku | Ücretsiz proje 7 gün işlem görmezse durur. `.github/workflows/keepalive.yml` 3 günde bir ping atar. |
+| Render | Static Site ücretsizdir ve **uyumaz / yeniden başlamaz**; veriler Supabase'de durur. |
 
-   ```js
-   const SUPABASE_URL='https://PROJENIZ.supabase.co';
-   ```
+## Güvenlik özeti
 
-   ve `PROJENIZ` kısmını kendi proje adresinle değiştir. Anahtar
-   (`SUPABASE_KEY`) zaten senin verdiğin herkese açık (publishable)
-   anahtarla dolduruldu; bu anahtarın tarayıcıda görünmesi normaldir,
-   gerçek koruma yukarıdaki RLS kurallarıyla sağlanır.
+- Tablolara dışarıdan doğrudan erişim kapalı (RLS açık, policy yok). Herkese açık anahtar sadece SQL'deki fonksiyonları çağırabilir.
+- Şifreler sunucuda bcrypt ile saklanır; 5 hatalı girişte 10 dk kilit (üye ve yönetici).
+- Fiyat, indirim, kupon ve stok **sunucuda** hesaplanır; tarayıcıdan oynanamaz.
+- Kupon kodları herkese gösterilmez, sunucuda doğrulanır.
+- Kayıt/sipariş sınırları: IP başına saatte 5 kayıt, en fazla 5000 üye, aynı anda en fazla 3 bekleyen sipariş.
+- Yönetici oturumu 12 saat geçerlidir.
 
-> Not (güvenlik): Yönetici girişi hâlâ bu site tasarımında olduğu gibi
-> tarayıcı tarafında (telefon + şifre) kontrol ediliyor. Anahtar herkese
-> açık olduğundan, teknik olarak biri doğrudan Supabase'e istek atıp ürün/
-> sipariş verisini değiştirebilir — ama bu, mevcut tasarımda zaten (siteyi
-> kaynak kodundan inceleyip yerel depolamayı değiştirerek) mümkün olan
-> şeyin ötesine geçmiyor. İleride daha sıkı koruma istersen (gerçek
-> Supabase Auth ile yönetici girişi) ayrıca konuşabiliriz.
+## Eski sürümden farklar
 
-## 2) GitHub'a atma
-
-```bash
-git init
-git add .
-git commit -m "ilk sürüm"
-git branch -M main
-git remote add origin <GITHUB_REPO_ADRESIN>
-git push -u origin main
-```
-
-## 3) Render'da yayınlama
-
-1. Render'da **New > Static Site** seç (Web Service değil — bu önemli).
-2. GitHub reponu bağla.
-3. **Build Command**: boş bırak (ya da `echo ok`).
-4. **Publish directory**: `.` (kök dizin, çünkü `index.html` doğrudan
-   burada).
-5. Deploy'a bas.
-
-Bu kadar. Site artık kendi linkinden her zaman açık kalır, kimse
-girmese de Supabase'teki veriler yerinde durur, ve sepet 1 saat sonra
-kendiliğinden boşalır.
+- Ürün görüntülenme sayacı kaldırıldı (her tıklama veritabanına yazma demekti).
+- IP adresi üçüncü taraf servisle değil, sunucu tarafında alınır.
+- Yönetici şifresi artık sayfa kodunda görünmez.
